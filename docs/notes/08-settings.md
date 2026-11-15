@@ -38,16 +38,17 @@ def get_settings() -> Settings:
 ### 設定管理の全体像
 
 ```
-[backend/.env]
-    │  python-dotenv が読み込んで OS の環境変数（文字列）に注入
-    ▼
-[環境変数（os.environ）]
-    │  BaseSettings が取り出して型変換・バリデーション
-    ▼
-[Settings インスタンス（型付き・検証済み）]
-    │  lru_cache により2回目以降はキャッシュを返す
-    ▼
-[get_settings() の返り値]
+[backend/.env]                  [環境変数（os.environ）]
+    │  python-dotenv (dotenv_values)  │
+    │  が辞書としてメモリに読み込む   │  （OS の環境変数は書き換えない）
+    ▼                                ▼
+    └──────────────┬─────────────────┘
+                   │  BaseSettings がメモリ上でマージし、型変換・バリデーション
+                   ▼
+     [Settings インスタンス（型付き・検証済み）]
+                   │  lru_cache により2回目以降はキャッシュを返す
+                   ▼
+           [get_settings() の返り値]
 ```
 
 ### `fastapi[standard]` に含まれるライブラリ
@@ -64,10 +65,10 @@ fastapi[standard]
 
 | ライブラリ | 役割 |
 | :--- | :--- |
-| `python-dotenv` | `.env` ファイルを読んで OS の環境変数（文字列）に注入する |
-| `pydantic-settings` | 環境変数を取り出し、型変換・バリデーションして設定オブジェクトにする |
+| `python-dotenv` | `.env` ファイルをパースして辞書（文字列）として返す（`os.environ` には書き込まない） |
+| `pydantic-settings` | OS の環境変数や `.env` の辞書をメモリ上でマージし、型変換・バリデーションして設定オブジェクトにする |
 
-`pydantic-settings` が内部で `python-dotenv` を使うため、開発者がコード上で `import dotenv` や `load_dotenv()` を書く必要はない。`SettingsConfigDict(env_file=".env")` がその呼び出しの窓口になっている。
+`pydantic-settings` が内部で `python-dotenv`（の `dotenv_values()`）を使うため、開発者がコード上で `import dotenv` や `load_dotenv()` を書く必要はない。`SettingsConfigDict(env_file=".env")` がその呼び出しの窓口になっている。
 
 ### `pydantic-settings` を使う理由
 
@@ -103,9 +104,12 @@ ADMIN_EMAIL="your_email@example.com"
 
 `functools` モジュールの標準ライブラリ。`LRU` は **Least Recently Used** の略で、容量が足りなくなったとき最も長く使われていないものから捨てるキャッシュアルゴリズム。
 
-`get_settings()` に付けると、同じ引数（引数なし）での呼び出し結果をメモリに保持し、2回目以降はキャッシュを返す。実際に `get_settings() is get_settings()` が `True` になることで確認済み。
+`get_settings()` に付けると、同じ引数（引数なし）での呼び出し結果をメモリに保持し、2回目以降はキャッシュを返す（アプリ全体で1つのインスタンスを使い回す）。実際に `get_settings() is get_settings()` が `True` になることで確認済み。
 
-設定の読み込み自体は軽い処理なのでパフォーマンス上の差はほぼない。意味があるとすれば「アプリ全体で Settings インスタンスが必ず1つ」という保証。`settings = Settings()` をモジュールレベルに書けば同じことができるため、`lru_cache` が必須ではなく慣習として使われている。
+モジュールレベル（ファイルの直下）に `settings = Settings()` と書く方法と比べると、関数（`get_settings()`）＋ `@lru_cache` には以下の利点があり、FastAPI 公式でも推奨されている。
+
+1. **`import` 時に実行されない**：初回呼び出し時まで `.env` の読み込み・バリデーションを遅延できる。
+2. **テストで差し替えやすい**：`Depends(get_settings)` として注入できるため、`app.dependency_overrides[get_settings]` でテスト用設定に差し替えたり、`get_settings.cache_clear()` でキャッシュをリセットしたりできる。
 
 ### `# type: ignore[call-arg]` について
 
@@ -130,8 +134,8 @@ admin_email: EmailStr   # "not-an-email" を入れると起動時に ValidationE
 ### デフォルト値と環境変数の優先順位
 
 `app_name: str = "FastAPI App"` のように定義した場合、イコール右辺は**デフォルト値**となる。
-- **優先順位**：環境変数（OS / `.env`） > デフォルト値
-- 環境変数に `APP_NAME="My Custom API"` が存在すればそれが優先して代入され、存在しない場合のみデフォルト値 `"FastAPI App"` が使われる。
+- **優先順位**：OS の環境変数（`os.environ`） > `.env` ファイルの値 > デフォルト値
+- OS の環境変数や `.env` に `APP_NAME="My Custom API"` が存在すればそれが優先して代入され、どちらにも存在しない場合のみデフォルト値 `"FastAPI App"` が使われる。
 
 ### `Field()` を用いた詳細バリデーション
 
@@ -164,10 +168,10 @@ class Settings(BaseSettings):
 - **A**：不要。`fastapi[standard]` の依存に `pydantic-settings` が含まれており、`python-dotenv` もその依存として一緒に入る。`uv tree` で確認できる。
 
 ### Q2. `SettingsConfigDict(env_file=".env")` で `.env` を読むのは誰の仕事？
-- **A**：実際に読むのは `python-dotenv` の仕事。`SettingsConfigDict(env_file=".env")` は `pydantic-settings` が内部で `python-dotenv` を呼ぶときのファイルパスを渡している窓口。開発者が `python-dotenv` を直接書く必要はない。
+- **A**：実際に読むのは `python-dotenv` の仕事。`SettingsConfigDict(env_file=".env")` は `pydantic-settings` が内部で `python-dotenv`（の `dotenv_values()`）を呼ぶときのファイルパスを渡している窓口。`os.environ` には書き込まずメモリ上の辞書として読み込む。開発者が `python-dotenv` を直接書く必要はない。
 
-### Q3. `lru_cache` は必須か？
-- **A**：必須ではない。設定の読み込みは軽い処理なのでパフォーマンス差はほぼない。モジュールレベルに `settings = Settings()` を1行書いても同様に「インスタンスを1つだけ持つ」ことが実現できる。慣習として `lru_cache` が使われることが多い。
+### Q3. モジュールレベルに `settings = Settings()` と書くのではなく、`@lru_cache` ＋ `get_settings()` にする理由は？
+- **A**：① `import` した瞬間に `.env` の読み込みとバリデーションが走るのを防ぐため、② 関数にしておくことでテスト時に `app.dependency_overrides[get_settings]` で設定を差し替えたり、`get_settings.cache_clear()` で再読み込みしたりできるようにするため。FastAPI 公式でもこの形が推奨されている。
 
 ### Q4. `admin_email: EmailStr` にデフォルト値を入れないと Pylance がエラーを出す。どう対処するか？
 - **A**：`Settings()` の呼び出しに `# type: ignore[call-arg]` を付けて静的解析の誤検知を黙らせる。デフォルト値なし（必須）のまま保つことで「未設定なら起動時エラー」というバリデーション機能は維持される。
@@ -185,7 +189,7 @@ class Settings(BaseSettings):
 - **A**：モジュール読み込み（import）時点ではクラス定義が作られるだけで、インスタンス化はされない。アプリ実行中に `get_settings()` が初回実行されたタイミングで初めてインスタンス化され、環境変数や `.env` から値が読み込まれる。
 
 ### Q9. デフォルト値と環境変数の優先順位は？
-- **A**：環境変数が優先される。`app_name: str = "FastAPI App"` と設定していても、環境変数 `APP_NAME` が設定されていればその値で上書きされる。
+- **A**：OS の環境変数 > `.env` > デフォルト値 の順で優先される。`app_name: str = "FastAPI App"` と設定していても、OS の環境変数や `.env` に `APP_NAME` が設定されていればその値で上書きされる。
 
 ### Q10. `BaseSettings` で `Field()` による数値範囲などのバリデーションは可能か？
 - **A**：可能。`items_per_user: int = Field(default=50, ge=10)` のように指定でき、環境変数から読み込んだ値が条件（10以上など）を満たさない場合はインスタンス化時に `ValidationError` となる。

@@ -4,6 +4,7 @@
 # dependency_overrides があるため、本ファイルのように直接 app = FastAPI() と定義するのが一般的
 # 2. 実務やFastAPI公式推奨では、この main.py を app/main.py に配置し、
 # アプリケーションコード全体を app/ ディレクトリ内に集約させる構成が多く用いられる。
+# つまり、現状でも問題なく動くが、多くのケースでは app/ 内に main.py を置く。
 
 from fastapi import FastAPI
 
@@ -21,6 +22,8 @@ register_error_handlers(app)
 @app.get("/")
 def read_root():
     settings = get_settings()
+    # response_model の設定がないため、Pydanticの検証はスキップされ、辞書がそのまま
+    # JSON文字列が UTF-8（バイナリ）に変換されてASGI規格のメッセージでUvicornに渡される。
     return {"message": "Hello, FastAPI!", "app_name": settings.app_name}
 
 

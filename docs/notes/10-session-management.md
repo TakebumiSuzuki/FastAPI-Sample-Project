@@ -21,7 +21,7 @@
 ### トランザクションのライフサイクル（遅延 BEGIN）
 - **Session の生成時**：DB のトランザクションは開始**されない**。
 - **SQLAlchemy 側のトランザクション（`SessionTransaction`）**：`execute()` / `add()` / `delete()` などを呼んだ時に、Session が内部で自動的に作る（autobegin）。これは Python 側の状態管理で、DB には何も送らない。DB の種類（PostgreSQL / SQLite など）に関係なく、SQLAlchemy 側の動きは同じ。
-- **最初の DB 操作時**（`SELECT`、`flush()` など）：DBAPI ドライバ（psycopg）が最初の SQL 実行の直前に `BEGIN` を DB へ送る。SQLAlchemy 側の「autobegin」は Python 内部の状態管理で、SQL は送らない。
+- **最初の DB 操作時**（`SELECT`、`flush()` など）：DBAPI ドライバ（psycopg）が最初の SQL 実行の直前に `BEGIN` を DB へ送る。
 - **`db_session.commit()` / `db_session.rollback()`**：トランザクションを確定させ、終了する。
 
 ### ロックと MVCC
@@ -39,7 +39,7 @@
 SQLAlchemy の `Session` は **Unit of Work（作業単位）パターン** を採用しており、「書き込み系（変更操作）」と「読み取り系（SELECT）」で SQL が DB へ送信されるタイミングやトランザクションの閉じ方が異なります。
 
 ### ① 書き込み系操作（`add` / 属性変更 / `delete`）
-* **メソッド実行時:** DB への SQL 送信は**一切行われません**。SQLAlchemy のメモリ上（Session 内部）に変更予定・追加予定としてオブジェクトの状態が記録（追跡）されるだけです。
+* **メソッド実行時:** 基本的に DB への SQL 送信は行われず、SQLAlchemy のメモリ上（Session 内部）に変更予定・追加予定・削除予定としてオブジェクトの状態が記録（追跡）されるだけです（ただし、書き込み系操作の中でも **`delete` は例外的に**、カスケード削除の対象となる子レコードを確認するための `SELECT` SQL が送られることがあります）。
 * **`db_session.commit()` 実行時:**
   1. 内部で自動的に **`db_session.flush()`** が実行され、溜まっていた `INSERT` / `UPDATE` / `DELETE` の SQL が DB へ一括送信されます。
   2. その直後に DB へ **`COMMIT`** の SQL が送信され、データの永続化とトランザクションのクローズ（終了）が同時に行われます。
@@ -56,6 +56,6 @@ SQLAlchemy の `Session` は **Unit of Work（作業単位）パターン** を�
 
 | 操作 | 実行時の SQL 送信タイミング | トランザクション終了（クローズ）のタイミング |
 | :--- | :--- | :--- |
-| **`db_session.add()` / 属性変更 / `db_session.delete()`** | **すぐには送信されない**（メモリに蓄積）<br>※`flush()` または `commit()` 時に一括送信 | **`commit()` を呼んだ瞬間** に `COMMIT` が送信されて終了 |
+| **`db_session.add()` / 属性変更 / `db_session.delete()`** | **すぐには送信されない**（メモリに蓄積し、`flush()` または `commit()` 時に一括送信）<br>※書き込み系操作の中でも `delete` は例外的に SQL（カスケード確認の `SELECT`）が送られることがある | **`commit()` を呼んだ瞬間** に `COMMIT` が送信されて終了 |
 | **`db_session.execute(select(...))`** | **即座に送信される** | **すぐには終了しない**（`idle in transaction` を維持）<br>※リクエスト末尾の `db_session.close()`（または `commit`/`rollback`）で終了 |
 

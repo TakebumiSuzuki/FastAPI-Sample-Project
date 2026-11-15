@@ -6,7 +6,7 @@
 
 ### 1. User モデルへの `is_active` 追加とマイグレーション
 - `backend/app/models/user.py`:
-  - `is_active: Mapped[bool] = mapped_column(Boolean(), default=True, server_default="1")` を追加。 (`Postgres` では、`server_default="true"`　とかく)
+  - `is_active: Mapped[bool] = mapped_column(Boolean(), default=True, server_default="1")` を追加。 (しかしこれは非推奨で、`sqlite`でも、`Postgres` でも、`server_default=true()`　と書くべき)
   - アカウント停止や論理削除の基盤を用意。
   - 既存データがある状態でのマイグレーション（NOT NULL 制約）を考慮し、DB 側のデフォルト値（`server_default="1"`）を指定。最初から is_active 列があり、そのモデル経由で SQLAlchemy が INSERT する前提なら、server_default は必須ではない。
 - Alembic によるマイグレーション実行：
@@ -45,12 +45,6 @@
 ### Q2. `get_user` は毎回 DB を見に行くのか？ トークン検証だけで済ませてはいけない理由は？
 **A.** 毎回必ず DB を検索して存在確認と状態確認を行う。
 トークンの署名や期限が正しくても、「その間にユーザーが退会・削除された」「管理者にアカウントを凍結（`is_active = False`）された」といった事態に対応するため。署名検証だけで DB 検索をスキップすると、すでに無効化されたユーザーがトークンの期限までアクセスし続けられてしまう。
-
-### Q3. User モデルに `default=True` と `server_default="1"` の両方を書く理由は？
-**A.**
-- **`default=True` (Python 側)**: Python で `User(email=..., hashed_password=...)` とインスタンスを生成した瞬間に、メモリ上のオブジェクトに `is_active=True` をセットする。
-- **`server_default="1"` (DB 側)**: データベース側で INSERT されたときの初期値。特に既存データが存在するテーブルに `NOT NULL` カラムを追加するマイグレーション時、DB が既存行に埋める初期値として必須となる（ないと `Cannot add a NOT NULL column with default value NULL` で失敗する）。
-- SQLite では真偽値が整数 `1` / `0` で扱われるため、文字列 `"1"` を渡す。
 
 ### Q4. ロール（権限）を導入する場合、トークンと User テーブルのどちらで管理すべき？
 **A.** 安全性を最優先するなら **User テーブル** で管理する。

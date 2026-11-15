@@ -83,6 +83,8 @@
 **A.** フロントエンドの実装負担を減らし、通信形式を JSON に統一するため。
 OAuth2 の仕様に沿った `OAuth2PasswordRequestForm` (`Annotated[OAuth2PasswordRequestForm, Depends()]` のように `Depends()`（依存性注入）とセットで使う) はフォーム形式（`x-www-form-urlencoded`）かつ項目名が `username` 固定になるが、自作 SPA などの Web 開発では JSON 形式で `email` を受け取る方が自然で扱いやすい。FastAPI の `/docs`（Swagger UI）の鍵ボタン連携を優先しない限り、Pydantic スキーマを使う方が実用的。
 
+＊ ちなみに、これはログインの時に使うもの。`Token` の取り出しは、`HTTPBearer` と `HTTPAuthorizationCredentials`を使っている
+
 ### Q2. `authenticate_user` の引数にスキーマ（`login_in`）ではなく `email, password` を個別に渡す理由は？
 **A.** 処理の役割が「DB へのデータ保存」ではなく「検索・照合の条件」だから。
 `create_item` や `create_user` などの作成・更新処理は、モデルの属性を一括登録するためにスキーマオブジェクトを直接渡すのが自然。一方、認証処理は「メールアドレスで検索しパスワードを照合する」という検証処理であり、`get_item_by_name` に `item_name` を渡すのと同様に、必要な値を展開して渡す方がコードベース全体と一貫する。
@@ -164,10 +166,6 @@ FastAPI の内部ラッパー関数が一時的な `Response` インスタンス
 - **`scalar_one_or_none()` を使う理由**：`jti` によってトークン文字列は常に一意（該当は0件か1件）になるため、`scalar_one_or_none()` で取得し、存在するときのみ `active = False` に更新する（0件のときも例外にならず `None` が返る）。
 - **冪等性（べきとうせい / idempotency）**：Cookie に `refresh_token` があってもなくても、何度呼んでも同じ「ログアウト済み状態」になり `204` が返る性質のこと。
 
-### Q16. `authenticate_user` の中でトークン登録（`register_refresh_token`）や commit を一括で行わない理由は？
-**A.**
-- **commit する変更がない**：`authenticate_user` は DB からユーザーを検索してパスワードを照合する「読み取り処理」だけを行うため、commit するデータ自体が存在しない。
-- **責務の分離（単一責任の原則）**：`authenticate_user` の役割は「認証（メールとパスワードの照合）」であり、「トークンの発行・永続化」ではない。トークン生成は認証成功後にルート層で行われるため、生成された文字列を DB に保存する `register_refresh_token` もその直後に呼ぶのが自然。
 
 ### Q17. ログイン状態を作るフィクスチャーと、未認証テストでのクライアントの使い分けは？
 **A.**

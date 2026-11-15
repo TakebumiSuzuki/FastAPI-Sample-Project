@@ -15,13 +15,13 @@
 ## 2. SQLAlchemy 2.0 クエリの内部挙動と Q&A（重要）
 
 ### Q1. `db_session.execute(stmt)` 実行直後、データはどこでどうなっている？
-- **答え**: `db_session.execute(stmt)` が完了した時点で、DB からのレスポンス受信・`Item` オブジェクトのインスタンス化・SQLAlchemy `Session` への登録まで完了している。
-- データの場所は **アプリケーション（Python）メモリ上の SQLAlchemy `Session` 内**。
+- **同期 `Session` の場合（本章）**: `db_session.execute(stmt)` 直後はまだ結果オブジェクト（`ChunkedIteratorResult`）が返るだけで、`Item` のインスタンス化も `Session`（`identity_map`）への登録も行われていない。後続の `.scalars().all()` や `.scalar_one_or_none()` でイテレータを回した時点で初めてインスタンス化・`Session` 登録が行われる。
+- **非同期 `AsyncSession` の場合（第21章）**: 後続の `.scalars().all()` に `await` を付けなくて済むよう内部で `prebuffer_rows=True` が有効になるため、`await db_session.execute(stmt)` が完了した時点で全行の取得・`Item` のインスタンス化・`Session` への登録まで完了している。
 
 ### Q2. なぜ `execute()` の結果はタプルで包まれているの？
 - `select(...)` は複数のモデルやカラム（例: `select(Item, User)` や `select(Item, Item.price * 1.1)`）をカンマ区切りで一度に取得できる設計になっている。
-- 複数指定時には 2 つ目・3 つ目の要素にそれぞれのオブジェクトや計算結果が入るため、SQLAlchemy は常に **「1行 ＝ タプル `(要素1, 要素2, ...)`」** という共通フォーマットで結果を返す。
-- 取得対象が `select(Item)` のみでも `(Item,)` という要素 1 つのタプルで包まれる。
+- 複数指定時には 2 つ目・3 つ目の要素にそれぞれのオブジェクトや計算結果が入るため、SQLAlchemy は常に **「1行 ＝ タプル風の `Row` オブジェクト `(要素1, 要素2, ...)`」** という共通フォーマットで結果を返す。
+- 取得対象が `select(Item)` のみでも `(Item,)` という要素 1 つの `Row` で包まれる。
 
 ### Q3. `scalar_one_or_none()` や `.scalars()` の内部挙動は？
 - **`.scalars()`**: タプルの「包み」を外し、0 番目（デフォルト）の要素（`Item` オブジェクト本体等）を取り出す**イテレータ（`ScalarResult`）**に変換するフィルター。**この時点ではまだリストにはならず、イテレータのまま**返される。
@@ -56,8 +56,8 @@
 - **引数の設計**: 単体の `name: str` ではなく、ルーターでバリデーション済みの Pydantic スキーマ `item_in: ItemCreate` を受けるのが標準的。
 - **ORM化**: `Item(**item_in.model_dump())` で一括辞書展開して ORM インスタンス化する。
 - **`db_session.refresh(obj)` の要不要**: 
-  - `db_session.commit()` 直後に `db_session.refresh(obj)` を呼ぶと DB 側の最新状態（自動発番 `id` など）を明示的に同期できる。
-  - ただし、デフォルト設定（`expire_on_commit=True`）では属性アクセス時に遅延ロードで自動取得されるため省略可能。
+  - 自動発番の主キー `id` 自体は、`commit()`（内部の `flush()` で `INSERT` した時点）で既に `obj.id` に入っている。
+  - ただし同期のデフォルト設定（`expire_on_commit=True`）では、`commit()` 完了時に全属性が一度「期限切れ（破棄）」になるため、`db_session.refresh(obj)` を呼ぶことで DB 側の最新状態を明示的に再取得している（呼ばなくても次の属性アクセス時に遅延ロードで自動 `SELECT` されるため省略可能）。
 
 ### ② `update_item` でのハマりどころ（SQLAlchemy の低レイヤーな側面）
 - **`db_item.update(...)` は存在しない**:
@@ -75,9 +75,9 @@
   - そのため、手動で `**item` のように展開（辞書化）する必要はない。
 - **データ返却の全体パイプライン**:
   1. **関数からの返却**: ルーターが SQLAlchemy の `Item` オブジェクトを返す。
-  2. **Pydantic 変換・バリデーション**: `response_model=ItemPublic` が適用され、属性から値が抽出されて `ItemPublic` インスタンスが生成される（非公開フィールドの除去・バリデーション）。
-  3. **JSON 化（シリアライズ）**: `jsonable_encoder` / `model_dump(mode='json')` 等を通じて JSON 互換の構造にシリアライズされる。
-  4. **HTTP レスポンス化**: Starlette の `JSONResponse` に包まれ、ステータスコードやヘッダーとともにクライアントへ送信される。
+  2. **Pydantic 変換・バリデーション**: `response_model=ItemPublic`（内部の `field.validate()`）が適用され、属性から値が抽出されて `ItemPublic` インスタンスが生成される（非公開フィールドの除去・バリデーション）。
+  3. **JSON バイト列への直接シリアライズ**: `field.serialize_json()`（Pydantic v2 の Rust 製 `dump_json()`）が呼ばれ、途中の Python 辞書化や `json.dumps()` を飛ばして一気に UTF-8 の JSON バイト列（`bytes`）に変換される（※カスタム `response_class` 指定時は辞書を返す `field.serialize()`、`response_model` 未指定時は `jsonable_encoder` が使われる）。
+  4. **HTTP レスポンス化**: 変換済みの JSON バイト列が `Response(content=..., media_type="application/json")` にそのまま格納され、ステータスコードやヘッダーとともにクライアントへ送信される。
 - **404 エラー時の制御**:
   - DB 取得結果が `None` の場合は `return None`（200 OK で空データを返す）ではなく、`raise ItemNotFound(item_id)` で明示的に HTTPException を発生させて 404 ステータスコードを返すのが正解。
 

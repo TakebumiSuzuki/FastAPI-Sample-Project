@@ -37,6 +37,8 @@ def _lookup_constraint(exc: IntegrityError) -> tuple[int, str] | None:
 
 
 """
+JSONResponse は、FastAPI や Starlette (アプリ側)が作る返信オブジェクトとしては最終段階であり、
+そのまま ASGI(Web サーバーと Python アプリをつなぐ共通規格）へ送信される前段階のオブジェクト。
 JSONResponse(
     content,                 # 必須。JSON にする中身。これ以外は省略可
     status_code=200,
@@ -51,7 +53,9 @@ dict / list / str / int / bool / None など標準で JSON にできる値に限
 
 
 def register_error_handlers(app: FastAPI) -> None:
-
+    # async def となっているのは、ハンドラが普通の def だと run_in_threadpool で別スレッドを借りて
+    # 実行し、async def だと そのまま同じイベントループ上で直接実行、という仕様になっているため。
+    # そもそも、もしこの仕様がなかったら、別に await を内部で使っていないので、ayncは書く必要はなかった。
     @app.exception_handler(HTTPException)
     async def http_exception_handler(
         request: Request,
@@ -81,6 +85,7 @@ def register_error_handlers(app: FastAPI) -> None:
                     "message": "入力内容を確認してください",
                     # loc の先頭は "body" / "query" などの出所なので落とし、残りをつないで項目名にする
                     # または、出どころも入れるように、"details": exc.errors() のように書くのもOK
+                    # loc は int になることがある（インデックスが入る）ので、 str(part)　としている。
                     "details": {
                         ".".join(str(part) for part in error["loc"][1:]): error["msg"]
                         for error in exc.errors()

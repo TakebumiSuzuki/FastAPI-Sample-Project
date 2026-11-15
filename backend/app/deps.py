@@ -27,6 +27,10 @@ async def get_db_session() -> AsyncGenerator[AsyncSession]:
     try:
         yield db_session
     finally:
+        # 1. 管理していたデータの切り離し：セッションがメモリ上に抱えていたモデルオブジェクトを手放す。
+        # 2. 未確定の変更をロールバックしてトランザクション終了：commit()されていない途中の変更が
+        # あればロールバックで取り消し、論理トランザクション(SessionTransaction)を閉じる。
+        # 3. コネクションの返却：借りていた DB 接続をコネクションプールへ戻す。
         await db_session.close()
 
 

@@ -78,6 +78,10 @@ CREATE TABLE items (
 [backend/app.db]  ← SQLite の実体。1ファイルがそのまま DB
 ```
 
+> **※ 実務でのテーブル作成・管理（`create_all()` vs Alembic）**
+> - `Base.metadata.create_all()` は**「まだ存在しないテーブルを新規作成（`CREATE TABLE`）するだけ」**で、既存テーブルへのカラム追加・変更（`ALTER TABLE`）は一切反映されず、変更履歴も残らない。本章で使っているのは第12章（Alembic 導入）までの仮手段、またはテスト用 DB の初期化用途に限られる。
+> - 実務では途中で切り替えると既存の DB 状態と Alembic の履歴（`alembic_version`）が食い違うため、**最初のテーブル作成時から `create_all()` は使わず、最初から Alembic（`alembic revision --autogenerate` → `alembic upgrade head`）で管理するのがベストプラクティス**（PostgreSQL 等では器の DB だけ先に用意し、SQLite では `.db` ファイル自体も `upgrade head` 実行時に自動生成される）。
+
 ### 接続文字列の相対パスは「起動時のカレントディレクトリ」基準
 
 `sqlite:///./app.db` のスラッシュ3本は相対パス、4本が絶対パス。基準はプロジェクトのルートでも

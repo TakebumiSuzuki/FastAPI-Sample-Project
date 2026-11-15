@@ -104,3 +104,9 @@ backend/.venv                      … 実物は Mac の中にある
 この devcontainer を使う限り毎回起きる。実害はコピーのぶん遅いこと。
 `UV_LINK_MODE=copy` を設定すれば警告は消える（速くはならない）。今回は未対応。
 
+また、
+
+  • 今あるキャッシュを消す：`uv cache clean`
+
+  • 今後そもそもキャッシュを残さない：`export UV_NO_CACHE=1`（またはコマンド実行時に `--no-cache`）
+
