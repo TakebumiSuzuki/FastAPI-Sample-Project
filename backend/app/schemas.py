@@ -32,7 +32,7 @@ class ItemCreate(ItemBase):
 
 class ItemPublic(ItemBase):
     id: int
-    category: "CategoryPublic"
+    category: CategoryPublic
     model_config = ConfigDict(from_attributes=True)
 
 

@@ -21,7 +21,10 @@ async def get_categories(
 
 
 @router.post(
-    "", response_model=CategoryPublic, status_code=201, dependencies=[Depends(get_user)]
+    "",
+    response_model=CategoryPublic,
+    status_code=201,
+    dependencies=[Depends(get_user)],
 )
 async def create_category(
     new_category: Annotated[CategoryCreate, Body()],

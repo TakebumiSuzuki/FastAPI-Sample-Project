@@ -14,6 +14,9 @@ from app.models import RefreshToken, User
 from app.schemas import UserCreate
 
 
+# expire_on_commit=False でも refresh(new_user) を書く理由：
+# - commit() しても値は期限切れにならないが、「DB 側だけで決まる値」（server_default のみの created_at など）は commit() だけでは Python オブジェクトに入らないため
+# - 将来そのような列をモデルに追加したときも安全に最新値を受け取れるよう、作成後に refresh() で DB から読み直すのが定石
 async def create_user(db_session: AsyncSession, user_in: UserCreate) -> User:
     stmt = select(User).where(User.email == user_in.email)
     existing_user = (await db_session.execute(stmt)).scalar_one_or_none()
@@ -80,7 +83,7 @@ async def reissue_tokens(
     try:
         payload = decode_token(token=refresh_token, expected_type="refresh")
     except jwt.InvalidTokenError:
-        raise AuthenticationError()
+        raise AuthenticationError() from None
 
     stmt = select(RefreshToken).where(RefreshToken.refresh_token == refresh_token)
     stored_refresh_token = (await db_session.execute(stmt)).scalar_one_or_none()

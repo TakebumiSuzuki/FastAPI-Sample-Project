@@ -43,6 +43,9 @@ async def create_item(db_session: AsyncSession, item_in: ItemCreate) -> Item:
     return new_item
 
 
+# refresh(db_item) に ["category"] を書かなくても category が再取得される理由：
+# - 取得時に使った joinedload(Item.category) などの先読みオプションだけが、裏側の管理情報(state.load_options)に記録される
+# - refresh() 時は「主キー(id)で1件だけ取り直す SELECT 文」を新しく作り、記録済みの先読みオプションを自動で付け直して実行するため
 async def update_item(
     db_session: AsyncSession, db_item: Item, item_in: ItemUpdate
 ) -> Item:
