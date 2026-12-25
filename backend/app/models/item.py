@@ -21,7 +21,7 @@ class Item(Base):
     secret_memo: Mapped[str | None] = mapped_column(String(1000))
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"))
 
-    category: Mapped["Category"] = relationship("Category", back_populates="items")
+    category: Mapped[Category] = relationship("Category", back_populates="items")
 
     __table_args__ = (
         CheckConstraint(

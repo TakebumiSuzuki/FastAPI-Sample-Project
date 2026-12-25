@@ -55,7 +55,9 @@ dict / list / str / int / bool / None など標準で JSON にできる値に限
 def register_error_handlers(app: FastAPI) -> None:
     # async def となっているのは、ハンドラが普通の def だと run_in_threadpool で別スレッドを借りて
     # 実行し、async def だと そのまま同じイベントループ上で直接実行、という仕様になっているため。
-    # そもそも、もしこの仕様がなかったら、別に await を内部で使っていないので、ayncは書く必要はなかった。
+    # そもそも、もしこの仕様がなかったら、別に await を内部で使っていないので、asyncは書く必要はなかった。
+    # （FastAPI 側は実行前に処理に時間がかかる I/O が含まれているかを見分けられないため、安全側に倒して
+    # 一律で別スレッドでの実行という仕様になっている。）
     @app.exception_handler(HTTPException)
     async def http_exception_handler(
         request: Request,
@@ -129,10 +131,14 @@ def register_error_handlers(app: FastAPI) -> None:
             },
         )
 
-    # Starlette は exception_handlers の中で Exception と 500 だけを特別扱いし、
-    # 他のハンドラとは別の場所（最外層のミドルウェア）に据えます
+    # Starlette は exception_handlers の中で、Exception と 500 だけを特別扱いし、
+    # 他のハンドラとは別の場所（最外層にある、Starlette の ServerErrorMiddleware）に据える。
+    # ちなみに、ServerErrorMiddleware は、ここでの処理後、元の例外を Uvicorn 側へ再送出する
+    # ため、Uvicorn の内部ロガー (uvicorn.error) からもエラーログが出力されることとなる。
+    # （なお、Uvicorn 自身の内部で、不正な HTTP リクエストの解析失敗や通信エラーなどが起きる
+    # こともあり、その場合も uvicorn.error からエラーログが出力される。）
     @app.exception_handler(Exception)
-    def exception_handler(
+    async def exception_handler(
         request: Request,
         exc: Exception,
     ):

@@ -15,7 +15,7 @@ class Category(Base):
     id: Mapped[int] = mapped_column(Integer(), primary_key=True)
     name: Mapped[str] = mapped_column(String(30))
 
-    items: Mapped[list["Item"]] = relationship("Item", back_populates="category")
+    items: Mapped[list[Item]] = relationship("Item", back_populates="category")
 
     __table_args__ = (
         CheckConstraint(

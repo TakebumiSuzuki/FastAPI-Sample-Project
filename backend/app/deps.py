@@ -28,8 +28,8 @@ async def get_db_session() -> AsyncGenerator[AsyncSession]:
         yield db_session
     finally:
         # 1. 管理していたデータの切り離し：セッションがメモリ上に抱えていたモデルオブジェクトを手放す。
-        # 2. 未確定の変更をロールバックしてトランザクション終了：commit()されていない途中の変更が
-        # あればロールバックで取り消し、論理トランザクション(SessionTransaction)を閉じる。
+        # 2. commit()されていない途中の変更があればロールバックで取り消し、論理トランザクション
+        # (SessionTransaction)を閉じる。
         # 3. コネクションの返却：借りていた DB 接続をコネクションプールへ戻す。
         await db_session.close()
 
@@ -51,8 +51,8 @@ async def get_user(
     except jwt.InvalidTokenError, KeyError, ValueError:
         raise AuthenticationError()
 
-    # select(User).where(User.id == id) を書いて scalar_one_or_none() するのと同じ
+    # select(User).where(User.id == id) を書いて scalar_one_or_none() するのと大体同じ
     user = await db_session.get(User, id)
-    if not user or user.is_active == False:
+    if not user or user.is_active is False:
         raise AuthenticationError()
     return user

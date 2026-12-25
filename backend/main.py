@@ -23,7 +23,7 @@ register_error_handlers(app)
 def read_root():
     settings = get_settings()
     # response_model の設定がないため、Pydanticの検証はスキップされ、辞書がそのまま
-    # JSON文字列が UTF-8（バイナリ）に変換されてASGI規格のメッセージでUvicornに渡される。
+    # JSON文字列 -> UTF-8（バイナリ）と変換され、ASGI規格のメッセージでUvicornに渡される。
     return {"message": "Hello, FastAPI!", "app_name": settings.app_name}
 
 

@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 # 他の開発者への明示だけでなく、それ未満の Python を弾き、uv.lockの依存解決の対象バージョンを決める
-# 一方、.python-versin は、この条件の中で、この環境で実際に使うバージョンをピン留めする設定
+# 一方、.python-versin の方は、この条件の中で、この環境で実際に使うバージョンをピン留めする設定
 requires-python = ">=3.14"
+
 dependencies = [
     "aiosqlite>=0.22.1",
     "alembic>=1.19.1",

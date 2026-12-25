@@ -80,7 +80,9 @@ def run_migrations_online() -> None:
         # つまり、接続を保管・再利用しないタイプの Pool オブジェクトを使う設定
         poolclass=pool.NullPool,
     )
-    # NullPool（プールせず毎回新規接続する設定）を使っているため、with に入るたびに「実際に DB ファイル（または DB サーバー）へ接続を開く I/O」が発生し、ブロックを抜けると即座に切断されます。
+    # NullPool（プールせず毎回新規接続する設定）を使っているため、with に入るたびに
+    # 「実際に DB ファイル（または DB サーバー）へ接続を開く I/O」が発生し、
+    # ブロックを抜けると即座に切断されます。
     with connectable.connect() as connection:
         # Alembic 本体（context.run_migrations() の内部）は「同期の Connection
         # を使ってそのまま SQL を実行する」作りになっているため、取得した connection

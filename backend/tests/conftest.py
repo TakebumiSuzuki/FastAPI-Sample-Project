@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator
 
 import pytest
 
-# Uvicorn の代わりに pytest-asyncioがイベントループを起動し、
+# pytest では、Uvicorn の代わりに pytest-asyncioがイベントループを起動し、
 # その上で動きます。そこでブラウザ役の AsyncClientが送ったリクエストを、
 # Uvicorn の変換役を兼ねる ASGITransport が ASGI 規格の3引数に変換して
 # await app(scope, receive, send) と app を直接呼び出します。

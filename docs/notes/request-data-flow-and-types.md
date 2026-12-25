@@ -1,6 +1,6 @@
 # POST リクエストから DB 保存・取得までのデータ型ライフサイクル
 
-Sqliteではなく、PostgreSQLの前提で、FastAPI における POST リクエストの受信から、DB 保存、データ取り出し、レスポンス返却までの「データの流れ」と「各段階での型の変化」、および SQLAlchemy における型注釈と実動作の関係について解説します。
+PostgreSQLの前提で、FastAPI における POST リクエストの受信から、DB 保存、データ取り出し、レスポンス返却までの「データの流れ」と「各段階での型の変化」、および SQLAlchemy における型注釈と実動作の関係について解説します。
 
 ---
 
@@ -37,12 +37,11 @@ Sqliteではなく、PostgreSQLの前提で、FastAPI における POST リク�
 【2. DB 取り出し 〜 レスポンス返却】
   PostgreSQL から SELECT（get_item_from_id など）
     │
-    ▼ ⑦ DB ドライバ + SQLAlchemy（Numeric カラム設定）
+    ▼ ⑦ DB ドライバ
   DB の数値を Python の Decimal に変換（★ここで Decimal に確定）
     │
     ▼ ⑧ エンドポイント関数
   Item インスタンスを受け取る（item.price は Decimal 型）
-  ※ 作成直後（create_item の戻り値）は DB から読み直さないため float のまま
     │
     ▼ ⑨ Pydantic レスポンス変換（response_model=ItemPublic）
   ItemPublic.price（float 定義）により float として出力
@@ -62,7 +61,10 @@ Sqliteではなく、PostgreSQLの前提で、FastAPI における POST リク�
 ### ② FastAPI / Starlette によるボディ蓄積と JSON パース
 - FastAPI（Starlette の `Request.body()`）は、Uvicorn から届くボディのチャンクを内部で最後まで蓄積・結合（プール）します。
 - すべてのボディデータが揃った段階で `Content-Type: application/json` をもとに `json.loads(body)` を呼び出し、辞書にパースします。
-- `json.loads` は小数の文字列リテラルに対して標準の `float()` を適用して辞書を作成するため、**この時点で値が `float` になります**。
+- `json.loads` は小数の数値リテラルに対して標準の `float()` を適用して辞書を作成するため、**この時点で値が `float` になります**。
+  - **補足（`float` になる理由と `Decimal` の扱い）**:
+    - JSON に二重引用符なしで書かれた小数（例：`123.45`）が `float` になるのは、FastAPI 独自の仕様ではなく **Python 標準の `json` モジュール（`json.loads()`）のデフォルト仕様**です。
+    - `Decimal` を JSON 化する場合は、JSON に `Decimal` 型がないため精度を保つ目的で `"123.45"` のように**二重引用符を付けた文字列**にします。この場合、`json.loads()` の段階では `str` のまま辞書に入り、次の ③ で Pydantic が `Decimal` に変換します。
 
 ### ③ Pydantic によるリクエストバリデーション
 - FastAPI は ② で生成された辞書を Pydantic の `ItemCreate` モデルに渡して検証します。
@@ -73,13 +75,13 @@ Sqliteではなく、PostgreSQLの前提で、FastAPI における POST リク�
 - この時点では型変換は一切行われず、`item.price` には `float` がそのまま入っています。
 
 ### ⑤ & ⑥ DB ドライバによる送信と DB での保存
-- SQLAlchemy が SQL（`INSERT INTO items (price, ...) VALUES (%s, ...)`）を組み立てます。
+- SQLAlchemy が SQL（`psycopg` なら `INSERT INTO items (price, ...) VALUES (%(price)s, ...)`）を組み立てます。
 - PostgreSQL 用の DB ドライバ（`psycopg` 等）が、Python の `float` 値と SQL 文を PostgreSQL の通信プロトコルに従ったデータ（ドライバや型に応じてテキスト形式またはバイナリ形式）に変換してネットワーク送信します。
 - PostgreSQL は受信したパラメータを自身の `NUMERIC(10, 2)` 型の内部表現に変換し、四捨五入などの丸め処理を行って保存します。
 
 ### ⑦ & ⑧ DB からの取り出しとエンドポイント関数
 - `crud.get_item_from_id()` などでデータを読み出す際に DB からデータが取得されます。
-- SQLAlchemy の `Numeric(10, 2)`（デフォルトで `asdecimal=True`）および DB ドライバの連携により、数値データが Python の **`Decimal` 型** に変換されます。
+- PostgreSQL の DB ドライバ（`psycopg` / `asyncpg`）が `NUMERIC` 列の数値を Python の **`Decimal` 型** に変換して返し、SQLAlchemy（`Numeric(10, 2)` のデフォルト `asdecimal=True`）はそれをそのまま通します。
 - エンドポイント関数が受け取る `Item` モデルインスタンスの `item.price` は **`Decimal`** になっています。
 - ただし作成直後（`crud.create_item` の戻り値）は例外です。セッションが `expire_on_commit=False`（commit 後も属性の値を破棄しない設定）で、`refresh(new_item, ["category"])` は `category` だけを読み直すため、`price` は DB から再取得されず ④ で代入した **`float`** のままです。
 
@@ -103,8 +105,8 @@ price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
    - **静的型チェッカー（Pylance, mypy など）の型ヒント** に加え、SQLAlchemy 2.0 では **`nullable=False`（NOT NULL 制約）を自動推論する情報源** として機能します（`| None` がないため）。
 
 2. **右辺（`mapped_column(Numeric(10, 2))`）**
-   - **実際の DB カラム定義と実行時のデータ変換処理** を担当します。
-   - `Numeric` はデフォルトで `asdecimal=True` になっており、DB からデータを取得した際に Python の `Decimal` 型へ変換します。
+   - **実際の DB カラム定義と実行時の型設定** を担当します。
+   - `Numeric` はデフォルトで `asdecimal=True` になっており、DB ドライバが返した `Decimal` をそのまま返します（`asdecimal=False` にすると SQLAlchemy 側で `float` に変換されます）。
 
 ### 書き方による動作の違い
 
@@ -112,4 +114,4 @@ price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
 | :--- | :--- | :--- | :--- |
 | `price: Mapped[Decimal] = mapped_column(Numeric(10, 2))` | `Decimal` | `NOT NULL` | `Decimal`（正常） |
 | `price: Mapped[Decimal \| None] = mapped_column(Numeric(10, 2))` | `Decimal` または `None` | `NULL 許容` | `Decimal \| None`（正常） |
-| `price = mapped_column(Numeric(10, 2))`（注釈なし） | `Decimal` | `NULL 許容`（★消える） | `Any` |
+| `price = mapped_column(Numeric(10, 2))`（注釈なし） | `Decimal` または `None` | `NULL 許容`（★消える） | `Any` |

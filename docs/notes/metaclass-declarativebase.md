@@ -50,7 +50,7 @@ SQLAlchemy 2.0 の `DeclarativeBase` では、**「`__init_subclass__`」** と 
 | 機構 | 担当する役割 | 動作するタイミング |
 | :--- | :--- | :--- |
 | **`__init_subclass__`**<br>(Python標準のサブクラスフック) | **【クラス定義時の登録・解析】**<br>・`registry` と `metadata` (クラス変数)の初期化（※1番目の子供＝`DeclarativeBase` を直接継承した `Base` の作成時のみ）<br>・`__tablename__` や `Mapped[...]`、`mapped_column()` のスキャン<br>・SQLAlchemy Core の `Table` / `Column` オブジェクトの自動生成と登録 | `class Base(DeclarativeBase)` や `class User(Base)` のコードが評価（インポート）された瞬間 |
-| **メタクラス**<br>(`DeclarativeAttributeIntercept`) | **【クラス定義後の動的変更の検知】**<br>・クラス定義完了後に、後からクラス変数が代入・更新された時の検知（`__setattr__` のフック）<br>・特殊なクラス属性アクセスの横取り | `User.nickname = mapped_column(...)` のように後から属性が追加・変更された時 |
+| **メタクラス**<br>(`DeclarativeAttributeIntercept`) | **【クラス定義後の動的変更の検知】**<br>・クラス定義完了後に、後からクラス変数が代入・更新された時の検知（`__setattr__` のフック）<br>・マップ済み属性の削除の検知・禁止（`__delattr__` のフック） | `User.nickname = mapped_column(...)` のように後から属性が追加・変更された時 |
 
 ---
 
@@ -96,8 +96,8 @@ class User(Base):
 ```
 
 ### 理由①：`registry` / `metadata` のグループ境界（シングルトン共有）を作るため
-* `DeclarativeBase` は「それを直接継承したクラスのみに対して新しい `registry` を発行する」という仕様です。
-* `User` と `Post` が直接 `DeclarativeBase` を継承すると別々のレジストリに分離してしまい、テーブル間のリレーション（ForeignKey）が組めなくなります。
+* `DeclarativeBase` は「それを直接継承したクラスに対して新しい `registry` を発行する（モデルとしてはマッピングしない）」という仕様です。
+* そのため、`User` や `Post` が直接 `DeclarativeBase` を継承してテーブルを定義しようとするとエラーになります。
 * `Base` を1つ挟むことで、**「`Base` の傘下にいる全モデルが同じ `metadata` / `registry` を共有する」** という境界が作られます。
 
 ### 理由②：マルチデータベース（複数DB）への対応
@@ -152,13 +152,12 @@ class User(Base):
 
 **はい、完全にその通りです。**
 
-SQLAlchemy 2.0 の内部処理では、以下のように「自分が大元の `Base` なのか、それともテーブルになる子クラス（`User`）なのか」を判定しています。
+SQLAlchemy 2.0 の内部処理では、以下のように「すぐ真上の親が `DeclarativeBase` なのか、それとも `Base` 以下の子クラス（`User`）なのか」で処理を振り分けています。
 
 1. **`Base` 定義時**:
-   * まだ `registry` を持っていないため、「新しい `registry` と `metadata` を1つ生成して `Base` に持たせる」。
+   * すぐ真上の親が `DeclarativeBase` であるため、「新しい `registry` と `metadata` を1つ生成して `Base` に持たせる」。
 2. **`User` 定義時（インポート時）**:
-   * 親である `Base` がすでに `registry` を持っているかを検知します。
-   * 新しく作り直すことは**絶対にせず**、`Base.registry` をそのまま参照して、**「この `User` クラスを `Base` の既存の `registry` / `metadata` に追加登録する」** という処理を行います。
+   * すぐ真上の親が `DeclarativeBase` ではない（`Base` である）ため、新しく作り直すことは**せず**、`Base.registry` をそのまま参照して、**「この `User` クラスを `Base` の既存の `registry` / `metadata` に追加登録する」** という処理を行います。
 
 そのため、Pythonの通常のクラス継承ルールにより：
 * `User.metadata is Base.metadata` ➔ **`True`（全く同じオブジェクトを参照）**
@@ -241,7 +240,7 @@ print(User.__table__)          # => users (Tableオブジェクト)
 print(User.__table__.name)     # => 'users'
 
 # 2. カラム情報 (Core レベル)
-print(User.__table__.columns)  # => ['users.id', 'users.name']
+print(User.__table__.columns)  # => ReadOnlyColumnCollection(users.id, users.name)
 print(User.__table__.c.name)   # => users.name (Columnオブジェクト)
 
 # 3. Metadata

@@ -15,7 +15,7 @@
 ### 2. トークン生成関数 (`backend/app/core/security.py`)
 - `create_access_token(data: dict[str, Any]) -> str`:
   - 呼び出し元の辞書を書き換えないよう `data.copy()` で複製（副作用の防止）。
-  - 有効期限 `"exp"` を UTC 時刻の `datetime` 型で設定（`datetime.now(tz=UTC) + timedelta(...)`）。
+  - 有効期限 `"exp"` を UTC 時刻の `datetime` 型で設定（`datetime.now(UTC) + timedelta(...)`）。
   - 種別として `to_encode["type"] = "access"`、トークン固有の識別子として `to_encode["jti"] = str(uuid.uuid4())` を付与。
   - `jwt.encode()` でデジタル署名付きの JWT 文字列を生成して返却。
 - `create_refresh_token(data: dict[str, Any]) -> str`:
@@ -37,7 +37,7 @@
   - 引数設計：保存処理（`create_item` 等）ではなく「照合の条件」（`get_item_by_name` 等）であるため、スキーマを展開して `email`, `password` を個別に受け取る。
   - タイミング攻撃（ハッシュ計算の時間差からユーザーの有無を推測する攻撃）を防止するため、モジュール読み込み時に `dummy_hash = hash_password("dummy")` を用意。
   - ユーザー不在時でもダミーハッシュを用いて必ず `verify_password` を1回実行。
-  - 不在・不一致を問わず失敗時は一律 `return None` を返却（ユーザー列挙攻撃の防止）。
+  - 「ユーザーが存在しない場合」と「パスワード等が一致しない場合」のどちらで失敗しても同じ `None` を返す（ユーザー列挙攻撃の防止）。ユーザー列挙攻撃とは、ログインやパスワードリセットなどの応答の違い（エラーメッセージや HTTPステータスコードなどの差）を手がかりに、システムに登録されているユーザー名やメールアドレスを片っ端から割り出す攻撃手法。
 
 ### 5. ログインエンドポイント (`backend/app/routes/users.py`)
 - `@router.post("/login", response_model=Token)`:
@@ -147,7 +147,7 @@ FastAPI の内部ラッパー関数が一時的な `Response` インスタンス
 **A.**
 - **`try ... except` が必須な理由**：`jwt.decode()` が投げる `jwt.InvalidTokenError` 等を捕まえて `HTTPException` 系に変換しないと、未処理例外として `500` エラーになってしまうため。
 - **`401` と `403` の違い**：トークン無効・期限切れなど「誰だか確認できない（認証＝Authentication の失敗）」は **`401`（`AuthenticationError`）**。本人確認後に「権限がない（認可＝Authorization の失敗）」は **`403`（`AuthorizationError`）**。
-- **`db_session.get(User, ident=id)`**：主キー（`ident` は identity / identifier の略で、組み込み関数 `id()` との衝突回避）を指定して1件取得する SQLAlchemy の短縮メソッド。
+- **`db_session.get(User, ident=id)`**：主キー（`ident` は identity / identifier の略で、組み込み関数 `id()` との衝突回避）を指定して1件取得するメソッド。`scalar_one_or_none()` に近い挙動で、0件の時には `None` を返す。2件以上は、そもそも`primary_key` で使うので発生しない。セッション内キャッシュ（Identity Map）にあれば DBへ問い合わせずに返す、というところが `scalar_one_or_none()` と違う
 
 ### Q13. `RefreshToken` モデルに `unique=True` や `ForeignKey` を付けない理由は？
 **A.**

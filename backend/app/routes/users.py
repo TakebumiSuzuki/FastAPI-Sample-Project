@@ -28,6 +28,7 @@ async def register_user(
 @router.post("/login", response_model=Token)
 async def login_user(
     db_session: Annotated[AsyncSession, Depends(get_db_session)],
+    # OAuth2PasswordRequestForm というのも使うことはできるが、ここでは不使用とする。
     login_in: Annotated[UserLogin, Body()],
     response: Response,
 ) -> dict:
@@ -56,7 +57,8 @@ async def login_user(
         refresh_token=refresh_token,
     )
 
-    # SameSite は、すでに Lax が有効として Starletに実装ずみ
+    # SameSite は、すでに Lax がデフォルトとして Starletに実装ずみ。samesite 引数で
+    # samesite= のように別の値に設定も可能。また、httponly のデフォルト値は、False。
     response.set_cookie(
         key="refresh_token",
         value=refresh_token,
@@ -71,11 +73,11 @@ async def login_user(
 # 操作した端末の Cookie（refresh_token）だけを無効化する。
 # 全端末ログアウト（user_id指定での一括無効化）は、パスワード変更時や
 # すべての端末からログアウトするという専用ボタンとして別枠で用意するのが定石。
-@router.post("/logout", status_code=204)
+@router.post("/logout", status_code=204, dependencies=[Depends(get_user)])
 async def logout_user(
     db_session: Annotated[AsyncSession, Depends(get_db_session)],
     response: Response,
-    user: Annotated[User, Depends(get_user)],
+    # 引数名そのままの refresh_token というキーで Cookie から値を取り出す。
     refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> None:
     # サーバーは Cookie を直接消せないため、同じ名前・path で期限切れ(Max-Age=0)の
